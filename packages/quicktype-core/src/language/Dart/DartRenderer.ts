@@ -15,7 +15,7 @@ import { defined } from "../../support/Support";
 import type { TargetLanguage } from "../../TargetLanguage";
 import {
     type ClassProperty,
-    type ClassType,
+    ClassType,
     EnumType,
     type Type,
     UnionType,
@@ -700,7 +700,61 @@ export class DartRenderer extends ConvenienceRenderer {
             return "[]";
         }
 
-        if (typeof value === "object") {
+        if (typeof value === "object" && value !== null) {
+            // Handle object default values
+            let objectType: ClassType | undefined;
+
+            // Check if the type is directly a class
+            if (type instanceof ClassType) {
+                objectType = type;
+            }
+            // Check if the type is a union that contains a class (for optional fields)
+            else if (type instanceof UnionType) {
+                // Find the class type in the union
+                for (const member of type.members) {
+                    if (member instanceof ClassType) {
+                        objectType = member;
+                        break;
+                    }
+                }
+            }
+
+            // If we found a class type, generate proper object construction
+            if (objectType) {
+                const className = this.nameForNamedType(objectType);
+                const properties = objectType.getProperties();
+
+                if (properties.size === 0) {
+                    return [className, "()"];
+                }
+
+                // Generate constructor with default values
+                const constructorArgs: Sourcelike[] = [];
+                properties.forEach((prop, propName) => {
+                    const propValue = (value as Record<string, unknown>)[propName];
+                    if (propValue !== undefined) {
+                        const formattedValue = this._formatDefaultValue(propValue, prop.type);
+                        constructorArgs.push([propName, ": ", formattedValue]);
+                    }
+                });
+
+                if (constructorArgs.length === 0) {
+                    return [className, "()"];
+                }
+
+                // Join constructor arguments with commas
+                const joinedArgs: Sourcelike[] = [];
+                constructorArgs.forEach((arg, index) => {
+                    if (index > 0) {
+                        joinedArgs.push(", ");
+                    }
+                    joinedArgs.push(arg);
+                });
+
+                return [className, "(", ...joinedArgs, ")"];
+            }
+
+            // Fallback for unknown object types
             return "{}";
         }
 
